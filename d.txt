@@ -1,0 +1,86 @@
+1. Edit Kernel Source Files
+    1. kernel/sys.c
+Path: ~/linux-6.1.106/kernel/sys.c
+        ◦ Open kernel/sys.c in your editor.
+        ◦ Add the two SYSCALL_DEFINE3(...) functions shown previously at the bottom of the file (or just above the existing syscalls).
+    2. include/linux/syscalls.h
+Path: ~/linux-6.1.106/include/linux/syscalls.h
+        ◦ Add these prototype lines near the other syscall declarations:
+asmlinkage long sys_csc452_send_msg(const char __user *to,
+                                    const char __user *msg,
+                                    const char __user *from);
+asmlinkage long sys_csc452_get_msg(const char __user *to,
+                                   char __user *msg,
+                                   char __user *from);
+
+    3. include/uapi/asm-generic/unistd.h
+Path: ~/linux-6.1.106/include/uapi/asm-generic/unistd.h
+        ◦ Add:
+#define __NR_csc452_send_msg 451
+#define __NR_csc452_get_msg  452
+#define __NR_syscalls        453
+
+    4. arch/x86/entry/syscalls/syscall_64.tbl
+Path: ~/linux-6.1.106/arch/x86/entry/syscalls/syscall_64.tbl
+        ◦ Append these lines:
+451	common	csc452_send_msg	sys_csc452_send_msg
+452	common	csc452_get_msg	sys_csc452_get_msg
+
+    5. (If targeting 32-bit, repeat in syscall_32.tbl; for ARM, use arch/arm64/.../syscall.tbl.)
+
+2. Build the Custom Kernel
+    1. Ensure dependencies are installed:
+sudo apt-get update
+sudo apt-get install build-essential libncurses-dev bison flex libssl-dev libelf-dev
+
+    2. Configure, compile, and install modules:
+cd ~/linux-6.1.106
+make clean && make mrproper
+make localmodconfig
+make menuconfig   # set local version "-csc452" under General setup
+make -j$(nproc)
+make modules_install
+
+
+3. Prepare and Boot the New Kernel via kexec
+    1. Copy the built kernel to a test directory:
+mkdir -p ~/test-kernel
+cp arch/x86/boot/bzImage ~/test-kernel/vmlinuz
+cp System.map    ~/test-kernel/
+cp .config       ~/test-kernel/
+
+    2. Install and load with kexec:
+sudo apt-get install kexec-tools
+sudo kexec -l ~/test-kernel/vmlinuz \
+    --initrd=/boot/initrd.img-$(uname -r) \
+    --command-line="root=$(findmnt -n -o SOURCE /) ro"
+sudo systemctl kexec
+
+The system will reboot into your custom kernel without modifying GRUB.
+
+4. Place and Test User‐Space Application
+    1. osmsg.c
+Path: any working directory (e.g., ~/osmsg/)
+        ◦ Create osmsg.c with the provided source.
+    2. Compile and run:
+cd ~/osmsg
+gcc -o osmsg osmsg.c
+
+    3. Testing
+        ◦ Open two terminals as different users (or use su user2/exit).
+        ◦ In Terminal A:
+./osmsg -s userB "Hello from A"
+
+        ◦ In Terminal B:
+./osmsg -r
+
+        ◦ You should see:
+userA said: "Hello from A"
+
+
+5. Revert to Original Kernel
+    • Simply reboot normally:
+sudo reboot
+
+    • The system will load your default Ubuntu kernel via GRUB.
+This workflow ensures your files are in the correct kernel paths, the build picks up your changes, and you can test without permanently installing the new kernel.
